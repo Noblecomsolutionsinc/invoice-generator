@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Invoice Generator — Noblecom Solutions</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+  /* Generator UI (not the email) */
+  body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial; background:#f4f7fb; margin:0; padding:24px; color:#14213d;}
+  .wrap { max-width:1100px; margin:0 auto; }
+  h1 { margin:0 0 12px; color:#0b3b74; }
+  .card { background:#fff; border-radius:10px; padding:18px; box-shadow:0 6px 20px rgba(12,40,80,0.06); margin-bottom:16px; }
+  label { display:block; margin:8px 0 6px; font-weight:600; font-size:13px; color:#243b55; }
+  input[type="text"], input[type="date"], input[type="number"], textarea { width:100%; padding:10px 12px; border:1px solid #dfe7f2; border-radius:8px; font-size:14px; box-sizing:border-box; }
+  .row { display:flex; gap:12px; }
+  .col { flex:1; }
+  .small { width:160px; }
+  .services-table { width:100%; border-collapse:collapse; margin-top:10px; }
+  .services-table th, .services-table td { padding:8px; border:1px solid #e6eef8; font-size:14px; vertical-align:middle; background:#fff; }
+  .services-table th { background:#f1f6ff; color:#0b3b74; font-weight:700; }
+  button { background:#0b74ff; color:#fff; border:0; padding:10px 14px; border-radius:8px; cursor:pointer; font-weight:700; }
+  button.ghost { background:transparent; border:1px solid #cfe0ff; color:#0b74ff; }
+  .actions { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .muted { color:#526480; font-size:13px; }
+  .danger { background:#e53935; }
+  .small-btn { padding:6px 8px; font-size:13px; border-radius:6px; }
+  @media (max-width:800px){ .row{flex-direction:column} .small{width:100%} }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Invoice Generator — Noblecom Solutions</h1>
+
+    <!-- Meta -->
+    <div class="card">
+      <div class="row">
+        <div class="col">
+          <label>Invoice #</label>
+          <input id="invoice_number" type="text" value="NCS-2025-001"/>
+        </div>
+        <div class="col">
+          <label>Client / Company</label>
+          <input id="client_name" type="text" placeholder="Client or Company name"/>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col"><label>Date</label><input id="date" type="date"/></div>
+        <div class="col"><label>Due date</label><input id="due_date" type="date"/></div>
+        <div class="col small"><label>Tenure</label><input id="tenure" type="text" placeholder="3 months"/></div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>Notes (e.g., Inclusive of TAX, delivery details)</label>
+          <input id="notes" type="text" placeholder="Inclusive of TAX • Payment due in 7 days"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Services -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Services & line items</strong>
+        <div class="muted">Tip: put counts in description (e.g. “Social media — 18 static posts, 8 videos”)</div>
+      </div>
+
+      <table class="services-table" id="services_table">
+        <thead>
+          <tr>
+            <th style="width:44%;">Description</th>
+            <th style="width:12%;">Qty</th>
+            <th style="width:18%;">Unit price ($)</th>
+            <th style="width:18%;">Subtotal ($)</th>
+            <th style="width:8%;"></th>
+          </tr>
+        </thead>
+        <tbody id="services_body"></tbody>
+      </table>
+
+      <div style="margin-top:10px; display:flex; gap:8px;">
+        <button id="add_row">+ Add service</button>
+        <button id="clear_rows" class="ghost small-btn">Clear rows</button>
+      </div>
+
+      <div class="row" style="margin-top:16px;">
+        <div class="col small">
+          <label>Tax (10, 10%, or text like “Inclusive of TAX”)</label>
+          <input id="tax" type="text" placeholder="e.g., 10%, 90, or Inclusive of TAX"/>
+        </div>
+        <div class="col small">
+          <label>Company (footer)</label>
+          <input id="company" type="text" value="Noblecom Solutions"/>
+        </div>
+        <div class="col">
+          <label>PayPal link (CTA)</label>
+          <input id="paypal" type="text" value="https://www.paypal.me/AnasAliKhan94"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="card">
+      <div class="row">
+        <div class="col small">
+          <label>Output filename</label>
+          <input id="outfile" type="text" value="invoice_NCS-2025-001.html"/>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="generate">Generate invoice (open)</button>
+        <button id="download" class="ghost">Generate & download HTML</button>
+        <button id="copy" class="ghost">Copy HTML to clipboard</button>
+        <button id="preview" class="ghost">Preview in new tab</button>
+      </div>
+
+      <p class="muted" style="margin-top:10px;">Generated HTML uses inline styles + table layout → safe to paste into Zoho Mail’s HTML source. The PayPal CTA remains clickable.</p>
+    </div>
+  </div>
+
+<script>
+  // ---------- Helpers ----------
+  function escapeHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
+  function numeric(n){return Number(String(n||'').replace(/[^0-9.\-]+/g,''))||0;}
+  function money(n){return numeric(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function isPercent(v){return typeof v==='string' && v.trim().endsWith('%');}
+  function pctVal(v){return numeric(v);}
+
+  // ---------- Services rows UI ----------
+  const bodyEl = document.getElementById('services_body');
+  function addRow(desc='', qty='1', unit='', sub=''){
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input class="desc" type="text" value="${escapeHtml(desc)}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #e6eef8;" placeholder="Service description"></td>
+      <td><input class="qty" type="number" min="0" value="${escapeHtml(qty)}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #e6eef8;"></td>
+      <td><input class="unit" type="text" value="${escapeHtml(unit)}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #e6eef8;" placeholder="optional"></td>
+      <td><input class="sub" type="text" value="${escapeHtml(sub)}" style="width:100%; padding:6px; border-radius:6px; border:1px solid #e6eef8;" placeholder="auto or enter value"></td>
+      <td style="text-align:center;"><button class="remove small-btn danger">Remove</button></td>
+    `;
+    const qtyEl = tr.querySelector('.qty');
+    const unitEl = tr.querySelector('.unit');
+    const subEl = tr.querySelector('.sub');
+    qtyEl.addEventListener('input', ()=>{ if(unitEl.value!==''){ subEl.value=(numeric(qtyEl.value)*numeric(unitEl.value)).toFixed(2);} updateTotals();});
+    unitEl.addEventListener('input', ()=>{ if(unitEl.value!==''){ subEl.value=(numeric(qtyEl.value)*numeric(unitEl.value)).toFixed(2);} updateTotals();});
+    subEl.addEventListener('input', updateTotals);
+    tr.querySelector('.remove').addEventListener('click', ()=>{ tr.remove(); updateTotals(); });
+    bodyEl.appendChild(tr);
+    // initial compute
+    if(unit!=='' && qty!==''){ subEl.value=(numeric(qty)*numeric(unit)).toFixed(2); }
+    updateTotals();
+  }
+
+  function getRows(){
+    const rows=[];
+    document.querySelectorAll('#services_body tr').forEach(tr=>{
+      rows.push({
+        desc: tr.querySelector('.desc').value.trim(),
+        qty: tr.querySelector('.qty').value.trim() || '0',
+        unit: tr.querySelector('.unit').value.trim(),
+        sub:  tr.querySelector('.sub').value.trim()
+      });
+    });
+    return rows;
+  }
+
+  let SUBTOTAL = 0, TAX_NOTE = '', TAX_AMOUNT = 0, TOTAL = 0;
+  function updateTotals(){
+    const rows = getRows();
+    SUBTOTAL = rows.reduce((a,r)=> a + numeric(r.sub), 0);
+    const taxRaw = document.getElementById('tax').value.trim();
+    TAX_NOTE = '';
+    TAX_AMOUNT = 0;
+    if(taxRaw===''){
+      TAX_NOTE = '';
+      TOTAL = SUBTOTAL;
+    } else if(isPercent(taxRaw)){
+      TAX_AMOUNT = SUBTOTAL * (pctVal(taxRaw)/100);
+      TOTAL = SUBTOTAL + TAX_AMOUNT;
+    } else if(!isNaN(numeric(taxRaw)) && taxRaw.match(/[0-9]/)){
+      TAX_AMOUNT = numeric(taxRaw);
+      TOTAL = SUBTOTAL + TAX_AMOUNT;
+    } else {
+      TAX_NOTE = taxRaw; // e.g. Inclusive of TAX
+      TOTAL = SUBTOTAL;
+    }
+  }
+
+  // Default rows + dates
+  addRow('SEO', 1, '', '');
+  addRow('Digital Marketing', 1, '', '');
+  (function(){
+    const today = new Date().toISOString().slice(0,10);
+    const due = new Date(Date.now() + 7*24*60*60*1000).toISOString().slice(0,10);
+    document.getElementById('date').value = today;
+    document.getElementById('due_date').value = due;
+  })();
+
+  // Buttons
+  document.getElementById('add_row').addEventListener('click', ()=> addRow('',1,'',''));
+  document.getElementById('clear_rows').addEventListener('click', ()=> { bodyEl.innerHTML=''; updateTotals(); });
+
+  // ---------- Build Zoho-friendly invoice HTML (inline styles + tables) ----------
+  function buildInvoiceHtml(){
+    updateTotals();
+    const invoice_number = escapeHtml(document.getElementById('invoice_number').value);
+    const client_name   = escapeHtml(document.getElementById('client_name').value);
+    const date          = escapeHtml(document.getElementById('date').value);
+    const due_date      = escapeHtml(document.getElementById('due_date').value);
+    const tenure        = escapeHtml(document.getElementById('tenure').value);
+    const notes         = escapeHtml(document.getElementById('notes').value);
+    const paypal        = escapeHtml(document.getElementById('paypal').value);
+    const company       = escapeHtml(document.getElementById('company').value || 'Noblecom Solutions');
+
+    const rows = getRows().map(r=>`
+      <tr>
+        <td style="padding:10px;border:1px solid #e6eef8;">${escapeHtml(r.desc)}</td>
+        <td style="padding:10px;border:1px solid #e6eef8;text-align:center;">${escapeHtml(r.qty||'0')}</td>
+        <td style="padding:10px;border:1px solid #e6eef8;text-align:right;">$${money(r.sub||0)}</td>
+      </tr>`).join('');
+
+    const taxRow = (TAX_NOTE!=='')
+      ? `<tr><td style="text-align:right;padding:6px 0;"><strong>Tax:</strong></td><td style="text-align:right;padding:6px 0;">${escapeHtml(TAX_NOTE)}</td></tr>`
+      : `<tr><td style="text-align:right;padding:6px 0;"><strong>Tax:</strong></td><td style="text-align:right;padding:6px 0;">$${money(TAX_AMOUNT)}</td></tr>`;
+
+    const html = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Invoice ${invoice_number}</title></head>
+<body style="margin:0;padding:0;background:#f4f7fb;font-family:Arial,Helvetica,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7fb;padding:28px 0;">
+    <tr><td align="center">
+      <table width="700" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e9eef8;">
+        <!-- Header -->
+        <tr>
+          <td style="background:#0b3b74;color:#ffffff;padding:22px 24px;">
+            <table width="100%"><tr>
+              <td style="font-size:20px;font-weight:700;">${company}</td>
+              <td style="text-align:right;font-size:13px;">
+                Hoffman Estates, IL 60169<br/>
+                partners@ncsglobalinc.site<br/>
+                +1 (208) 279-8233
+              </td>
+            </tr></table>
+          </td>
+        </tr>
+
+        <!-- Meta -->
+        <tr>
+          <td style="padding:18px 24px;">
+            <table width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td style="vertical-align:top;">
+                  <strong style="font-size:15px;">Billed To</strong><br/>
+                  ${client_name}
+                </td>
+                <td style="text-align:right;vertical-align:top;">
+                  <strong>Invoice:</strong> ${invoice_number}<br/>
+                  <strong>Date:</strong> ${date}<br/>
+                  <strong>Due:</strong> ${due_date}<br/>
+                  <strong>Tenure:</strong> ${tenure}
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Services -->
+        <tr>
+          <td style="padding:0 24px 18px 24px;">
+            <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th align="left" style="background:#f1f6ff;padding:10px;border:1px solid #e6eef8;font-weight:700;">Service</th>
+                  <th align="center" style="background:#f1f6ff;padding:10px;border:1px solid #e6eef8;font-weight:700;">Qty</th>
+                  <th align="right" style="background:#f1f6ff;padding:10px;border:1px solid #e6eef8;font-weight:700;">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Totals -->
+        <tr>
+          <td style="padding:0 24px 24px 24px;">
+            <table width="100%">
+              <tr><td style="text-align:right;padding:6px 0;"><strong>Subtotal:</strong></td><td style="text-align:right;padding:6px 0;">$${money(SUBTOTAL)}</td></tr>
+              ${taxRow}
+              <tr><td style="text-align:right;padding:14px 0;"><strong style="font-size:16px;">Total:</strong></td><td style="text-align:right;padding:14px 0;font-size:16px;font-weight:700;color:#0b3b74;">$${money(TOTAL)}</td></tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- CTA -->
+        <tr>
+          <td style="padding:18px 24px;text-align:center;">
+            <a href="${paypal}" target="_blank" style="display:inline-block;background:#0070ba;color:#fff;padding:12px 22px;text-decoration:none;border-radius:6px;font-weight:700;">Pay Now</a>
+          </td>
+        </tr>
+
+        <!-- Notes & footer -->
+        <tr>
+          <td style="padding:12px 24px 28px 24px;font-size:13px;color:#586978;">
+            ${notes ? '<strong>Notes:</strong> ' + notes + '<br/><br/>' : ''}
+            Thank you for choosing ${company}. Your growth is our mission.
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+    return html;
+  }
+
+  // ---------- Actions ----------
+  document.getElementById('generate').addEventListener('click', ()=>{
+    const html = buildInvoiceHtml();
+    const w = window.open(); w.document.open(); w.document.write(html); w.document.close();
+  });
+  document.getElementById('preview').addEventListener('click', ()=>{
+    const html = buildInvoiceHtml();
+    const w = window.open(); w.document.open(); w.document.write(html); w.document.close();
+  });
+  document.getElementById('download').addEventListener('click', ()=>{
+    const html = buildInvoiceHtml();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+    a.download = document.getElementById('outfile').value || ('invoice_'+Date.now()+'.html');
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  document.getElementById('copy').addEventListener('click', async ()=>{
+    const html = buildInvoiceHtml();
+    try { await navigator.clipboard.writeText(html); alert('Full HTML copied — paste into Zoho Mail (Insert HTML / Source).'); }
+    catch { alert('Copy blocked. Click “Generate invoice (open)” and copy from the new tab.'); }
+  });
+
+  // Keep filename synced with invoice #
+  document.getElementById('invoice_number').addEventListener('input', ()=>{
+    const val = document.getElementById('invoice_number').value.replace(/\s+/g,'_');
+    document.getElementById('outfile').value = 'invoice_' + (val || Date.now()) + '.html';
+  });
+</script>
+</body>
+</html>
